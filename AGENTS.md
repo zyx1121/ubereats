@@ -1,32 +1,39 @@
 # ubereats
 
-Claude Code and Codex plugin: a Bun MCP server (`src/`, bundled to `dist/server.js`) that runs Python scripts (`scripts/`, `lib/`) under uv. The scripts call the internal Uber Eats web APIs. Read [README.md](README.md) first.
+A Bun service on kilo with an MCP server. Read [README.md](README.md) first.
+
+## Layout
+
+- `src/parse.ts`: Uber mail to orders, rides, Uber One charges and e-invoices. Pure.
+- `src/gate.ts`: whether an Outlook copy really came from Uber. Adapted from zyx-tw/finance `ingest/mail.ts`; change the logic there first.
+- `src/collect.ts`: the satchel archive into the store.
+- `src/detail.ts` and `scripts/fetch.py`: Uber's order list, read on the Mac over ssh.
+- `src/match.ts`: orders to charges. Pure. `src/reconcile.ts` runs it against finance and settles repayments.
+- `src/query.ts` and `src/mcp.ts`: the MCP tools. `src/cli.ts`: the entry point.
+- `deploy/kilo/`: the unit, the satchel triggers and the install script.
 
 ## Rules
 
-- No tool orders food or pays. Do not add one.
-- `ubereats_update_ledger` and `ubereats_dump_cookie` need `confirm: true`. Keep it.
-- A ledger update keeps existing rows, paid states, paid dates, notes and name mappings, and never adds a debt twice.
-- Cookies are credentials. Never print them, never commit them, and write cookie files with mode 600.
-- Keep tool names, parameters and output schemas stable.
-- `plugin.json` and `mcp.json` are the manifest sources. Do not hand-edit the generated `.claude-plugin/plugin.json`, `.mcp.json` or `dist/server.js`.
+- No code orders food, touches a cart or pays. Uber is read only.
+- Never handle the Uber password. The session cookie stays on the Mac: `fetch.py` reads it into memory and never prints it.
+- The Mac is the owner's machine. Read Uber only when there is mail news or a person asks. Never on a timer, never more than one batch at a time, and not when its load is 20 or more. Never walk its home directory or iCloud.
+- Write to finance only through its API, only a transaction's `note`, and only over an empty note or the note this tool wrote last.
+- Friends' names and shares stay in the store on kilo and in finance. Logs and home messages carry counts only.
+- A run is safe to repeat. A share is never added twice; paid states and names are kept.
+- Amounts are integer cents in the store; MCP results give NT dollars. Times are Taipei with `+08:00`.
+- Mail that fails the Outlook gate still becomes an order (`verified = 0`), but only a card charge that matches it gets a note.
+- Tests use made-up data. Real mail, orders and charges never go in git.
 - Repository documents and code comments are English.
-
-## Where to run things
-
-In Loki's environment, run `bun install`, the build and the offline tests on `ssh sandbox` in a login shell (`bash -lc`). Tests against the live account run on the Mac and write only to a temporary directory.
 
 ## Verify
 
 ```sh
 bun install --frozen-lockfile
 bun run check
-claude plugin validate .
 ```
 
-Build with the Bun version that CI uses (`bun-version` in `.github/workflows/check.yml`). Another version produces a different `dist/server.js`, and the CI diff step fails.
+Against real data on kilo, use a scratch store and no writes:
 
-## Release
-
-1. Bump `version` in `package.json` and `plugin.json`, run `bun run check`, and commit the regenerated files.
-2. Merge the PR. Then pin the new commit in [zyx1121/marketplace](https://github.com/zyx1121/marketplace) (see its AGENTS.md).
+```sh
+UBEREATS_DB=$(mktemp -d)/t.db bun src/cli.ts run --no-write --no-notify
+```

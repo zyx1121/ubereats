@@ -1,79 +1,76 @@
-<!-- 翻译自 README.md @ docs/readme-template-v2。只翻译 "For AI agents" 之前的章节，英文版更新时一起改。 -->
+<!-- 翻译自 README.md @ v2-mail-ledger。只翻 "For AI agents" 以上的章节，英文版更新时一起改。 -->
 
 <div align="center">
 
 <h1>Uber Eats</h1>
 
-<p><strong>把 Uber Eats 订单记录、收据和拼单账本变成 MCP 工具。</strong></p>
+<p><strong>从收据信收齐每笔 Uber 订单，对上刷卡记录，并记团购欠款。</strong></p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/zyx1121/ubereats/check.yml?branch=main&style=flat-square&label=CI)](https://github.com/zyx1121/ubereats/actions)
-[![Claude Code](https://img.shields.io/badge/Claude_Code-plugin-D97757?style=flat-square)](https://github.com/zyx1121/marketplace)
 [![License](https://img.shields.io/github/license/zyx1121/ubereats?style=flat-square)](LICENSE)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | **简体中文**
 
 </div>
 
-拼单之后，总有一堆收据要看，还有朋友欠你钱。这个插件给 Codex 和 Claude Code 4 个工具：列出订单、保存逐项收据，并更新欠款账本。它不能点餐，也不能付款。
+外送订单会留下收据信、信用卡账单上的一笔扣款，还有欠你钱的朋友。这个工具在收据信到达时收进来，存成一份订单资料，再把每笔订单对上 [finance](https://github.com/zyx-tw/finance) 里的扣款。它不能下单，也不能付款。
 
 ## 功能
 
-- **列出订单**：读取 Uber Eats 账号的订单数据，保存为 `index.json`。
-- **保存收据**：逐项收据保存为 JSON，附索引和摘要。
-- **维护拼单账本**：把新的欠款加进 `debts.csv`，保留已付状态、付款日期、备注和真实姓名。
-- **导出 Safari 登录状态**：把当前的 cookie 写成权限 600 的文件(仅 macOS)。
+- **自动收集**：信件归档出现新的 Uber 收据就启动一轮，不会定时查 Uber。
+- **一份资料**：外送、叫车与 Uber One 扣款，含店家、每人品项、费用、优惠、卡与时间。
+- **补齐信里没有的**：品项、费用与团购分账来自 Uber 的订单清单，通过已登录的 Safari 读取。
+- **对账 finance**：每笔订单对上扣款，扣款加上备注，两边沒对到的都列出来。
+- **记团购欠款**：你付钱的团购谁欠多少，并依转账文字对上还款。
 
 ## 快速开始
 
+在 kilo 上：
+
 ```sh
-claude plugin marketplace add zyx1121/marketplace
-claude plugin install ubereats@zyx1121
+deploy/kilo/install.sh
 ```
 
-Codex：先 `codex plugin marketplace add zyx1121/marketplace`，再 `codex plugin add ubereats@zyx1121`。在 Safari 登录 Uber Eats，开新的对话，请它“列出我这个月的 Uber Eats 订单”。
+接著在 kilo 的 Claude Code 问「这个月 Uber Eats 花了多少？」。
 
-需要 Bun 和 uv 在主机的 `PATH` 上。MCP server 已经打包好。
+## 使用方式
 
-## 使用方法
+| MCP 工具 | 回答 |
+|----------|------|
+| `ubereats_orders` | 订单，新的在前，含品项、费用与对上的 finance 列 |
+| `ubereats_spend` | 某月或某年的花费、自己的份与常去店家 |
+| `ubereats_usual` | 自己最常点的品项 |
+| `ubereats_debts` | 谁还欠你，每人与每笔 |
+| `ubereats_mark_paid` | 把一笔标成已还或未还 |
+| `ubereats_set_person` | 设置朋友的真名与转账时带的文字 |
+| `ubereats_reconcile` | 没有订单的扣款、没有扣款的订单、等账单的订单 |
+| `ubereats_status` | 笔数与最近几轮 |
 
-| 工具 | 结果 | 写入 |
+结果的金额是新台币元。只有 2 个账本工具会写入，而且只写本机资料。
+
+## 设置
+
+| 变量 | 设置 | 预设 |
 |------|------|------|
-| `ubereats_list_orders` | 订单数据 | `out` 里的 `index.json` |
-| `ubereats_fetch_receipts` | 选定订单的收据 | `out` 里的收据 JSON、索引和摘要 |
-| `ubereats_update_ledger` | 新的拼单欠款 | `debts.csv` 和 `names.csv`，需要 `confirm: true` |
-| `ubereats_dump_cookie` | 当前的 Safari 登录状态 | 权限 600 的 cookie 文件，需要 `confirm: true`，仅 macOS |
+| `UBEREATS_DB` | 资料文件 | `~/.local/share/ubereats/ubereats.db` |
+| `UBEREATS_START` | 从信与 finance 读取的第一天 | `2026-09-01` |
+| `UBEREATS_SAFARI_HOST` | 有已登录 Safari 的 ssh 主机 | `workbench` |
+| `FINANCE_URL` | finance 服务器 | `https://finance.zyx.tw` |
+| `FINANCE_TOKEN` | finance 机器 token | `kilo-secrets get finance-token` |
+| `SATCHEL_BIN` | 信件归档命令 | `satchel` |
 
-- 先用 `ubereats_list_orders`，再抓取你要的收据。
-- 账本只计算你自己发起的、没取消的拼单，并扣掉你自己的份额。重新运行不会重复加欠款。
-- 金额是餐品小计，不会分摊配送费或折扣。
-- `out` 和 `csv_dir` 请用绝对路径。默认值(`./ue_receipts_out`、`./ue_ledger`)是相对于 MCP server 的工作目录。
+## 运作方式
 
-## 配置
+1. satchel 同步信箱后启动 `ubereats.service`。
+2. 这一轮解析新的 Uber 信：外送收据、叫车、Uber One 与电子发票。
+3. 外送订单缺品项时，通过 ssh 把 `scripts/fetch.py` 送到 Mac，在那里读 Uber 的订单清单。
+4. 从 finance 读 Uber 扣款，用最小成本指派配对订单，再写备注。
 
-工具依次查找登录状态：`cookie_file` 参数、Safari 的 cookie，然后是 `~/.config/ubereats/cookie.txt`。在 Linux 上，把原始的 `Cookie` 请求头放进那个文件。
-
-| 变量 | 作用 | 默认值 |
-|------|------|--------|
-| `UBEREATS_MCP_MAX_STRING_CHARS` | 结果中单个字符串的长度上限 | `20000` |
-| `UBEREATS_MCP_MAX_TOTAL_CHARS` | 结果的总长度上限 | `120000` |
-| `UBEREATS_FORCE_PLATFORM` | 仅供注册测试的平台覆盖 | 实际平台 |
-
-如果 macOS 拦截 Safari 的 cookie，给 MCP 主机“完全磁盘访问权限”，或直接传入 `cookie_file`。cookie 就是凭证，不要放进任何 repo。
-
-## 工作原理
-
-Bun 的 MCP server 只注册主机能运行的工具，其他的会隐藏，原因写在 stderr。每次调用都用 uv 运行一个 Python 脚本，脚本用你的浏览器登录状态调用 Uber Eats 的内部网页 API。
+Uber 的网页 API 前面有机器人检查，只有 Mac 的浏览器 session 过得去。所以读取在 Mac 上跑，cookie 不离开那台机器。
 
 ## 限制
 
-- 内部 API 随时可能改变。
-- 登录过期时可能返回空列表，而不是 HTTP 401。看到空结果前，先重新登录。
-- 导出 cookie 需要 macOS，其他 3 个工具在 Linux 也能用。
-
-## 其他
-
-给 AI agent 的结构化信息与开发说明见[英文版](README.md#for-ai-agents)。
-
-## 许可证
-
-[MIT](LICENSE)
+- Uber 的网页 API 是内部的，随时可能改。
+- 品项与分账需要 Mac 上已登录的 Safari。沒登录时订单只有信里的资料，每天通知 home 一次。
+- 归档开始前的信没有收据，那些订单由 Uber 的订单清单补上。
+- 还款只有在文字提到朋友、金额刚好时才自动对上。其他用 `ubereats_mark_paid` 标记。

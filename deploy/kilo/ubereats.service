@@ -1,0 +1,12 @@
+[Unit]
+Description=ubereats: Uber receipt mail from the local satchel archive, details from Uber, cross-check with finance
+# finance-mail imports the bank mail of the same sync first, so new charges are there to match.
+After=network-online.target finance-mail.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/bun %h/.local/opt/ubereats/src/cli.ts run
+Nice=10
+MemoryMax=512M
+TimeoutStartSec=15min
