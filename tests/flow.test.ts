@@ -1,0 +1,117 @@
+// The store end to end, offline: mail saved, Uber's list merged, finance reconciled, tools answering.
+import { describe, expect, test } from "bun:test"
+import { save } from "../src/collect"
+import { merge, toOrder, type ApiOrder } from "../src/detail"
+import type { Row } from "../src/finance"
+import { handle } from "../src/mcp"
+import { parse } from "../src/parse"
+import { debts, report, spend, usual } from "../src/query"
+import { reconcile } from "../src/reconcile"
+import { open } from "../src/store"
+import { apiOrder, eatsHtml, invoiceHtml, mail } from "./fixtures"
+
+const xid = "11111111-2222-3333-4444-555555555555"
+const uuid = "99999999-8888-7777-6666-555555555555"
+
+function seeded() {
+  const db = open(":memory:")
+  const receipt = parse(mail("noreply@uber.com", "您星期三下午透過 Uber Eats 系統送出的訂單", eatsHtml({ store: "測試小吃 一號店", total: "$300.00", card: "1234", charged: "2026/10/4 下午 1:20", xid })))
+  save(db, receipt, "m1@test", true)
+  save(db, parse(mail("noreply@uberegui.com", "電子發票開立通知 - ZZ12345678", invoiceHtml.replace("13:20:11", "13:20:59"))), "m2@test", true)
+  const list = [
+    apiOrder({
+      uuid,
+      store: "測試小吃 一號店",
+      completedAt: "2026-10-04T05:19:00Z",
+      total: 30000,
+      people: [
+        { name: "我 (您本人)", items: [{ title: "紅茶", price: 5000 }] },
+        { name: "朋友甲", items: [{ title: "綠茶", price: 2500, qty: 2 }, { title: "奶茶", price: 4000, option: 1000 }] },
+        { name: "朋友乙", items: [{ title: "紅茶", price: 5000 }] },
+      ],
+    }),
+    apiOrder({ uuid: "joined-1", store: "別人的店", completedAt: "2026-10-05T05:00:00Z", total: 90000, creator: false, people: [{ name: "我 (您本人)", items: [{ title: "紅茶", price: 5000 }] }, { name: "主揪", items: [] }] }),
+  ]
+  merge(db, list.map(toOrder).filter((o): o is ApiOrder => o !== null))
+  return db
+}
+
+const row = (id: number, o: Partial<Row>): Row => ({
+  id,
+  account_id: "card-a",
+  date: "2026-10-04",
+  amount: 0,
+  description: "",
+  merchant: null,
+  kind: "expense",
+  category: null,
+  provisional: false,
+  note: null,
+  ...o,
+})
+
+describe("store", () => {
+  test("mail and Uber's list become one order with items, fees and shares", () => {
+    const db = seeded()
+    const o = db.query<any, []>("select * from orders where kind = 'eats' and creator = 1").get()
+    expect(o.id).toBe(uuid)
+    expect(o.xid).toBe(xid)
+    expect(o.invoice).toBe("ZZ12345678")
+    expect(JSON.parse(o.items)).toHaveLength(3)
+    expect(JSON.parse(o.fees).map((f: { label: string }) => f.label)).toEqual(["外送費", "會員優惠"])
+    const d = debts(db, {})
+    expect(d.people.map((p) => [p.uber_name, p.open])).toEqual([
+      ["朋友甲", 100],
+      ["朋友乙", 50],
+    ])
+    // Merging again adds no debt twice and keeps paid state.
+    db.query("update shares set paid_at = '2026-10-10' where uber_name = '朋友乙'").run()
+    merge(db, [toOrder(apiOrder({ uuid, store: "測試小吃 一號店", completedAt: "2026-10-04T05:19:00Z", total: 30000, people: [{ name: "朋友乙", items: [{ title: "紅茶", price: 5000 }] }] }))!])
+    expect(debts(db, { include_paid: true }).shares).toHaveLength(2)
+    expect(debts(db, {}).people.map((p) => p.uber_name)).toEqual(["朋友甲"])
+  })
+
+  test("spend leaves out what friends owe; usual counts only Loki's own items", () => {
+    const db = seeded()
+    const s = spend(db, { month: "2026-10" })
+    expect([s.total, s.own_share, s.friends_share]).toEqual([300, 150, 150])
+    expect(usual(db, { store: "測試" })).toEqual([{ store: "測試小吃 一號店", title: "紅茶", times: 1, qty: 1, spent: 50 }])
+  })
+
+  test("reconcile matches the charge, writes no note without --write, and reports both ways", async () => {
+    const db = seeded()
+    const rows = [
+      row(1, { date: "2026-10-05", amount: -30000, description: "優步－測試小吃一號" }),
+      row(2, { date: "2026-10-20", amount: -12300, description: "優步－不存在的店" }),
+    ]
+    const r = await reconcile(db, { write: false, rows })
+    expect(r.matched).toBe(1)
+    expect(db.query<{ finance_id: number }, [string]>("select finance_id from orders where id = ?").get(uuid)?.finance_id).toBe(1)
+    const rep = report(db)
+    expect(rep.charges_without_order.map((c: any) => c.finance_id)).toEqual([2])
+    // The joined group order is paid by its creator: never an order without a charge.
+    expect(rep.orders_without_charge).toEqual([])
+  })
+
+  test("a repayment that names a friend settles their oldest shares when the sum is exact", async () => {
+    const db = seeded()
+    db.query("update people set note = '尾碼4321' where uber_name = '朋友甲'").run()
+    const rows = [row(5, { date: "2026-10-08", amount: 10000, description: "轉帳存入 尾碼4321", account_id: "bank", kind: "income" })]
+    const r = await reconcile(db, { write: false, rows })
+    expect(r.repaid).toBe(1)
+    expect(debts(db, {}).people.map((p) => p.uber_name)).toEqual(["朋友乙"])
+  })
+})
+
+describe("mcp", () => {
+  test("lists the tools and answers a call; a bad argument is an error result, not a crash", async () => {
+    const db = seeded()
+    const list = (await handle(db, { jsonrpc: "2.0", id: 1, method: "tools/list" })) as any
+    expect(list.result.tools.map((t: any) => t.name)).toContain("ubereats_debts")
+    const ok = (await handle(db, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ubereats_spend", arguments: { month: "2026-10" } } })) as any
+    expect(JSON.parse(ok.result.content[0].text).total).toBe(300)
+    const bad = (await handle(db, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "ubereats_spend", arguments: { month: "March" } } })) as any
+    expect(bad.result.isError).toBe(true)
+    expect(await handle(db, { jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull()
+  })
+})

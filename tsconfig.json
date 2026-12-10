@@ -19,7 +19,6 @@
   },
   "include": [
     "src/**/*.ts",
-    "scripts/build.ts",
     "tests/**/*.ts"
   ],
   "exclude": [
