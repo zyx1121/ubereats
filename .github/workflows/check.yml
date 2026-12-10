@@ -16,3 +16,28 @@ jobs:
           bun-version: '1.4.5'
       - run: bun install --frozen-lockfile
       - run: bun run check
+
+  # The npm package runs on Node, not Bun: build it, run the built command on
+  # made-up mail, and check that the bundle names no part of the owner's setup.
+  package:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun scripts/smoke.ts
+        env:
+          NODE: node
+      - name: The bundle names no owner, host or owner's service
+        run: |
+          if grep -niE 'loki|kilo|finance\.zyx|satchel|zyx\.tw|workbench' dist/ubereats.js; then exit 1; fi
+      - run: npm pack --dry-run

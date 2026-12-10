@@ -1,12 +1,8 @@
 // The MCP server: JSON-RPC over stdio, newline-delimited. It reads the store; the only
 // writes are to the debt ledger (paid state, real names). It never calls Uber.
-import type { Database } from "bun:sqlite"
 import { debts, markPaid, orders, report, setPerson, spend, status, usual } from "./query"
-
-type Tool = { name: string; description: string; inputSchema: object; run: (db: Database, a: any) => unknown; readOnly: boolean }
-
-const obj = (properties: Record<string, object>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false })
-const month = { type: "string", pattern: "^\\d{4}(-\\d{2})?$", description: "YYYY-MM or YYYY; leave out for all time" }
+import type { Database } from "./db"
+import { handle as rpcHandle, month, obj, serve as rpcServe, type Server, type Tool } from "./rpc"
 
 export const TOOLS: Tool[] = [
   {
@@ -77,56 +73,12 @@ export const TOOLS: Tool[] = [
   },
 ]
 
-export async function handle(db: Database, msg: any): Promise<object | null> {
-  const id = msg?.id
-  const reply = (result: object) => ({ jsonrpc: "2.0", id, result })
-  switch (msg?.method) {
-    case "initialize":
-      return reply({
-        protocolVersion: msg.params?.protocolVersion ?? "2025-06-18",
-        capabilities: { tools: {} },
-        serverInfo: { name: "ubereats", version: "2.0.0" },
-        instructions: "Loki's Uber orders, collected from receipt mail on kilo and cross-checked with finance.zyx.tw. Amounts are NT dollars. Read only, except the debt ledger.",
-      })
-    case "tools/list":
-      return reply({
-        tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: t.readOnly } })),
-      })
-    case "tools/call": {
-      const tool = TOOLS.find((t) => t.name === msg.params?.name)
-      if (!tool) return { jsonrpc: "2.0", id, error: { code: -32602, message: `unknown tool ${msg.params?.name}` } }
-      try {
-        const result = tool.run(db, msg.params?.arguments ?? {})
-        return reply({ content: [{ type: "text", text: JSON.stringify(result) }] })
-      } catch (e) {
-        return reply({ content: [{ type: "text", text: (e as Error).message }], isError: true })
-      }
-    }
-    case "ping":
-      return reply({})
-    default:
-      return id === undefined ? null : { jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } }
-  }
+const HOSTED: Server = {
+  name: "ubereats",
+  version: "2.0.0",
+  instructions: "Loki's Uber orders, collected from receipt mail on kilo and cross-checked with finance.zyx.tw. Amounts are NT dollars. Read only, except the debt ledger.",
+  tools: TOOLS,
 }
 
-export async function serve(db: Database) {
-  let buf = ""
-  for await (const chunk of Bun.stdin.stream()) {
-    buf += new TextDecoder().decode(chunk)
-    let nl: number
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim()
-      buf = buf.slice(nl + 1)
-      if (!line) continue
-      let msg: unknown
-      try {
-        msg = JSON.parse(line)
-      } catch {
-        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } })}\n`)
-        continue
-      }
-      const out = await handle(db, msg)
-      if (out) process.stdout.write(`${JSON.stringify(out)}\n`)
-    }
-  }
-}
+export const handle = (db: Database, msg: any) => rpcHandle(db, msg, HOSTED)
+export const serve = (db: Database) => rpcServe(db, HOSTED)

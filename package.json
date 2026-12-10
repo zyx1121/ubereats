@@ -1,14 +1,44 @@
 {
   "name": "@zyx1121/ubereats",
   "version": "2.0.0",
-  "private": true,
+  "description": "MCP server for your own Uber and Uber Eats receipts: spend, usual stores and a split ledger, read from your mailbox on your machine.",
+  "mcpName": "io.github.zyx1121/ubereats",
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zyx1121/ubereats.git"
+  },
+  "homepage": "https://github.com/zyx1121/ubereats",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "uber",
+    "uber-eats",
+    "receipts",
+    "expenses",
+    "taiwan"
+  ],
+  "bin": {
+    "ubereats": "dist/ubereats.js"
+  },
+  "files": [
+    "dist/ubereats.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "check": "bun run typecheck && bun run test"
+    "check": "bun run typecheck && bun run test",
+    "build": "bun build src/bin.ts --target=node --format=esm --packages=external --outfile dist/ubereats.js --banner '#!/usr/bin/env node' --define VERSION=\\\"$npm_package_version\\\"",
+    "prepack": "bun run build"
   },
   "dependencies": {
+    "imapflow": "2.12.2",
     "postal-mime": "4.2.1"
   },
   "devDependencies": {
