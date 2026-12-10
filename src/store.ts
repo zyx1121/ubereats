@@ -1,5 +1,5 @@
 // The one store: a SQLite file on kilo. Amounts are integer cents; times are ISO with +08:00.
-import { Database } from "bun:sqlite"
+import { Database } from "./db"
 import { chmodSync, existsSync, mkdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -20,7 +20,7 @@ create table if not exists orders (
   fees text,                      -- JSON [{label, amount}] from Uber's order list or the e-invoice
   items text,                     -- JSON [{name, items: [{title, qty, price, options}]}] per person
   group_order integer not null default 0,
-  creator integer,                -- 1 when Loki started the order
+  creator integer,                -- 1 when the account owner started the order
   cancelled integer not null default 0,
   xid text unique,                -- the receipt mail's xid
   message_id text,
@@ -52,7 +52,7 @@ create table if not exists mails (
   kind text not null,
   status text not null,          -- done | skipped | failed
   reason text,
-  copies text,                   -- where satchel held it when last read
+  copies text,                   -- where the archive held it when last read
   tries integer not null default 1,
   at text not null
 );
@@ -80,7 +80,7 @@ export function open(path = DB_PATH): Database {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
     chmodSync(dir, 0o700)
   }
-  const db = new Database(path, { create: true })
+  const db = new Database(path)
   db.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;")
   db.exec(SCHEMA)
   if (path !== ":memory:") chmodSync(path, 0o600)
@@ -88,6 +88,9 @@ export function open(path = DB_PATH): Database {
 }
 
 export const now = () => new Date().toISOString()
+
+/** Mail before this is not read: the archive starts here. */
+export const START = process.env.UBEREATS_START ?? "2026-09-01"
 
 export function logRun(db: Database, step: string, result: unknown) {
   db.query("insert or replace into runs (at, step, result) values (?, ?, ?)").run(now(), step, JSON.stringify(result))

@@ -1,76 +1,74 @@
-<!-- 翻译自 README.md @ v2-mail-ledger。只翻 "For AI agents" 以上的章节，英文版更新时一起改。 -->
+<!-- 翻译自 README.md。只翻 "For AI agents" 以上的章节，英文版更新时一起改。 -->
 
 <div align="center">
 
 <h1>Uber Eats</h1>
 
-<p><strong>从收据信收齐每笔 Uber 订单，对上刷卡记录，并记团购欠款。</strong></p>
+<p><strong>读取你自己 Uber 与 Uber Eats 收据邮件的 MCP server：花费、常点的店、分账记录。</strong></p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/zyx1121/ubereats/check.yml?branch=main&style=flat-square&label=CI)](https://github.com/zyx1121/ubereats/actions)
+[![npm](https://img.shields.io/npm/v/@zyx1121/ubereats?style=flat-square)](https://www.npmjs.com/package/@zyx1121/ubereats)
 [![License](https://img.shields.io/github/license/zyx1121/ubereats?style=flat-square)](LICENSE)
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | **简体中文**
 
 </div>
 
-外送订单会留下收据信、信用卡账单上的一笔扣款，还有欠你钱的朋友。这个工具在收据信到达时收进来，存成一份订单资料，再把每笔订单对上 [finance](https://github.com/zyx-tw/finance) 里的扣款。它不能下单，也不能付款。
+给在台湾用 Uber Eats、想让 agent 回答“花了多少、都点哪里、谁还欠我”的人。它从你自己的邮箱读取 Uber 收据邮件，把订单存在你电脑上的 SQLite 文件里，并记下共同订单谁欠你多少。不用登录 Uber，不用账号，也不用 API key。它不会下单、付款或发邮件。
 
 ## 功能
 
-- **自动收集**：信件归档出现新的 Uber 收据就启动一轮，不会定时查 Uber。
-- **一份资料**：外送、叫车与 Uber One 扣款，含店家、每人品项、费用、优惠、卡与时间。
-- **补齐信里没有的**：品项、费用与团购分账来自 Uber 的订单清单，通过已登录的 Safari 读取。
-- **对账 finance**：每笔订单对上扣款，扣款加上备注，两边沒对到的都列出来。
-- **记团购欠款**：你付钱的团购谁欠多少，并依转账文字对上还款。
+- **读你自己的邮件**：一个放 `.eml` 文件的文件夹、一个 mbox 文件(例如 Google Takeout 导出)，或走 TLS 的 IMAP 邮箱。
+- **只读**：IMAP 以只读方式打开邮箱，用 `BODY.PEEK` 取信，不会把邮件标为已读、移动或删除。
+- **一份订单数据**：Eats 订单、乘车、Uber One 扣款，含店家、总额、折扣、卡号末 4 位与时间，另从电子发票邮件补上 Uber 的费用。
+- **回答花费**：每月或每年的总额，按种类与店家分，并扣掉朋友还的钱算出你自己的部分。
+- **列出常点的店**：次数多的在前，含平均与最后一次。
+- **分账记录**：记下一笔订单谁欠多少，查谁还没还，再标为已付。
+- **可重复执行**：每封邮件按 Message-ID 只读一次，再同步一次不会重复添加。
 
 ## 快速开始
 
-在 kilo 上：
+需要 [Node.js](https://nodejs.org) 22.13 以上。
 
-```sh
-deploy/kilo/install.sh
-```
+1. 在终端选择收据邮件的位置：
 
-接著在 kilo 的 Claude Code 问「这个月 Uber Eats 花了多少？」。
+   ```sh
+   npx -y @zyx1121/ubereats init
+   ```
 
-## 使用方式
+   它会询问邮件来源，读取一次 Uber 邮件并打印笔数。来源可以是 `.eml` 文件夹、mbox 文件，或 `imaps://you%40example.com@imap.example.com/INBOX` 加应用专用密码。
 
-| MCP 工具 | 回答 |
-|----------|------|
-| `ubereats_orders` | 订单，新的在前，含品项、费用与对上的 finance 列 |
-| `ubereats_spend` | 某月或某年的花费、自己的份与常去店家 |
-| `ubereats_usual` | 自己最常点的品项 |
-| `ubereats_debts` | 谁还欠你，每人与每笔 |
-| `ubereats_mark_paid` | 把一笔标成已还或未还 |
-| `ubereats_set_person` | 设置朋友的真名与转账时带的文字 |
-| `ubereats_reconcile` | 没有订单的扣款、没有扣款的订单、等账单的订单 |
-| `ubereats_status` | 笔数与最近几轮 |
+2. 把 server 加进你的 client,命令与配置见[英文版 Quick start](README.md#quick-start)。Claude Code 是：
 
-结果的金额是新台币元。只有 2 个账本工具会写入，而且只写本机资料。
+   ```sh
+   claude mcp add --scope user --transport stdio ubereats -- npx -y @zyx1121/ubereats
+   ```
 
-## 设置
+3. 开新的 session,问“我这个月 Uber Eats 花了多少？”。
 
-| 变量 | 设置 | 预设 |
-|------|------|------|
-| `UBEREATS_DB` | 资料文件 | `~/.local/share/ubereats/ubereats.db` |
-| `UBEREATS_START` | 从信与 finance 读取的第一天 | `2026-09-01` |
-| `UBEREATS_SAFARI_HOST` | 有已登录 Safari 的 ssh 主机 | `workbench` |
-| `FINANCE_URL` | finance 服务器 | `https://finance.zyx.tw` |
-| `FINANCE_TOKEN` | finance 机器 token | `kilo-secrets get finance-token` |
-| `SATCHEL_BIN` | 信件归档命令 | `satchel` |
+IMAP 请用应用专用密码，不要用主密码。Gmail 与 iCloud 的设置见[英文版 IMAP sign-in](README.md#imap-sign-in)。Outlook.com 的 IMAP 只接受 OAuth2，请把收据导出成 `.eml` 或 mbox。
 
-## 运作方式
+## 工具
 
-1. satchel 同步信箱后启动 `ubereats.service`。
-2. 这一轮解析新的 Uber 信：外送收据、叫车、Uber One 与电子发票。
-3. 外送订单缺品项时，通过 ssh 把 `scripts/fetch.py` 送到 Mac，在那里读 Uber 的订单清单。
-4. 从 finance 读 Uber 扣款，用最小成本指派配对订单，再写备注。
+| 工具 | 做什么 | 写入？ |
+|------|--------|--------|
+| `ubereats_sync` | 立即读取新的收据邮件，返回笔数 | 写 |
+| `ubereats_orders` | 订单，新的在前 | 读 |
+| `ubereats_spend` | 某月或某年的总额与你自己的部分 | 读 |
+| `ubereats_usual` | 常点的店 | 读 |
+| `ubereats_split` | 记下一笔订单谁欠多少 | 写 |
+| `ubereats_debts` | 谁还欠你 | 读 |
+| `ubereats_mark_paid` | 把一笔标为已付或未付 | 写 |
+| `ubereats_status` | 笔数与最后一次同步 | 读 |
 
-Uber 的网页 API 前面有机器人检查，只有 Mac 的浏览器 session 过得去。所以读取在 Mac 上跑，cookie 不离开那台机器。
+金额是新台币，时间是台北时间。数据与设置在 `UBEREATS_DATA` 目录，默认见[英文版 Configuration](README.md#configuration)。
 
 ## 限制
 
-- Uber 的网页 API 是内部的，随时可能改。
-- 品项与分账需要 Mac 上已登录的 Safari。沒登录时订单只有信里的资料，每天通知 home 一次。
-- 归档开始前的信没有收据，那些订单由 Uber 的订单清单补上。
-- 还款只有在文字提到朋友、金额刚好时才自动对上。其他用 `ubereats_mark_paid` 标记。
+- 只读 Uber 台湾的繁体中文收据邮件。
+- 收据邮件没有品项，所以常点的是店家，分账金额由你提供。
+- Outlook.com 的 IMAP 需要 OAuth2，这个 server 不支持。
+
+## License
+
+[MIT](LICENSE)

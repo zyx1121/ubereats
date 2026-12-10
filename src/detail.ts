@@ -3,13 +3,16 @@
 // scripts/fetch.py goes over ssh on stdin and its JSON comes back on stdout. The
 // session cookie never leaves the Mac. Read only; called only when there is mail
 // news, never on a timer.
-import type { Database } from "bun:sqlite"
+import type { Database } from "./db"
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { isSelf } from "./names"
 import { now } from "./store"
 
-const FETCH = join(import.meta.dir, "..", "scripts", "fetch.py")
+export { bareName, isSelf } from "./names"
+
+const FETCH = join(import.meta.dirname, "..", "scripts", "fetch.py")
 
 export type Person = { name: string; items: Item[] }
 export type Item = { title: string; qty: number; price: number; options: string[] }
@@ -88,10 +91,6 @@ export function toOrder(entry: any): ApiOrder | null {
     people,
   }
 }
-
-/** Loki's own line in a group: Uber marks it "(您本人)" or "(You)". */
-export const isSelf = (name: string) => /\((您本人|您|You)\)/.test(name)
-export const bareName = (name: string) => name.replace(/\s*\((您本人|您|You)\)\s*$/, "").trim()
 
 /** The same store: one name starts with the other once spaces go ("測試早餐" and "測試早餐 (一號店)"). */
 const same = (a: string, b: string) => {

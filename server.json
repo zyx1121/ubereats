@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.zyx1121/ubereats",
+  "title": "Uber Eats Receipts",
+  "description": "Spend, usual stores and a split ledger from your own Uber and Uber Eats receipt mail.",
+  "repository": {
+    "url": "https://github.com/zyx1121/ubereats",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/zyx1121/ubereats",
+  "version": "2.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@zyx1121/ubereats",
+      "version": "2.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        { "name": "UBEREATS_MAIL", "description": "A folder of .eml files, an mbox file, or imaps://user@host/mailbox. Leave out after running init.", "isRequired": false },
+        { "name": "UBEREATS_IMAP_PASSWORD", "description": "The IMAP app password, for an imaps:// source.", "isRequired": false, "isSecret": true }
+      ]
+    }
+  ]
+}

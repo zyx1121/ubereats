@@ -1,6 +1,6 @@
 // Orders against finance: each order to its card charge, notes on matched rows,
 // and group-order repayments to the debts they settle.
-import type { Database } from "bun:sqlite"
+import type { Database } from "./db"
 import { START } from "./collect"
 import { rows as financeRows, setNote, type Row } from "./finance"
 import { assign, learnCards, noteFor, type Charge, type Order } from "./match"
