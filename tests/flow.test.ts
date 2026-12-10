@@ -115,3 +115,32 @@ describe("mcp", () => {
     expect(await handle(db, { jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull()
   })
 })
+
+describe("detail tries", () => {
+  test("a Mac that is asleep costs no try; Uber refusing does", async () => {
+    const { detail } = await import("../src/detail")
+    const { mkdtempSync, writeFileSync } = await import("node:fs")
+    const { join } = await import("node:path")
+    const { tmpdir } = await import("node:os")
+    const db = open(":memory:")
+    save(db, parse(mail("noreply@uber.com", "您星期三下午透過 Uber Eats 系統送出的訂單", eatsHtml({ store: "測試小吃", total: "$100.00", card: "1234", charged: "2026/10/4 下午 1:20", xid }))), "m@test", true)
+    const tries = () => db.query<{ t: number }, []>("select detail_tries as t from orders").get()!.t
+    const file = join(mkdtempSync(join(tmpdir(), "ue-")), "fetch.json")
+    try {
+      // Not reachable: no try.
+      process.env.UBEREATS_SSH_BIN = "/bin/false"
+      expect(() => detail(db)).toThrow("unreachable")
+      expect(tries()).toBe(0)
+      process.env.UBEREATS_FETCH_FILE = file
+      writeFileSync(file, "{")
+      expect(() => detail(db)).toThrow()
+      expect(tries()).toBe(1)
+      writeFileSync(file, JSON.stringify({ orders: [] }))
+      detail(db)
+      expect(tries()).toBe(2)
+    } finally {
+      delete process.env.UBEREATS_FETCH_FILE
+      delete process.env.UBEREATS_SSH_BIN
+    }
+  })
+})

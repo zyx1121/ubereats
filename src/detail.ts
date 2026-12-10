@@ -9,7 +9,6 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { now } from "./store"
 
-const HOST = process.env.UBEREATS_SAFARI_HOST ?? "workbench"
 const FETCH = join(import.meta.dir, "..", "scripts", "fetch.py")
 
 export type Person = { name: string; items: Item[] }
@@ -32,9 +31,9 @@ export function fetchOrders(since: string): unknown[] {
   let out: string
   try {
     out = execFileSync(
-      "ssh",
+      process.env.UBEREATS_SSH_BIN ?? "ssh",
       [
-        "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", HOST,
+        "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", process.env.UBEREATS_SAFARI_HOST ?? "workbench",
         // The Mac is Loki's: when it is busy (1-minute load 20 or more), wait for the next mail.
         `load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); if [ "$load" -ge 20 ]; then echo '{"error": "busy"}'; exit 1; fi; ` +
           "PATH=/opt/homebrew/bin:$HOME/.local/bin:$PATH uv run -q --no-project --python 3.12 python - orders " + since.replace(/[^0-9-]/g, ""),
@@ -156,6 +155,9 @@ export function taipeiIso(utc: string): string {
   return t.toISOString().slice(0, 19) + "+08:00"
 }
 
+/** Fetch errors that mean Uber was never asked: the Mac was busy, asleep or not reachable. */
+const NOT_ASKED = new Set(["busy", "unreachable", "network"])
+
 /** Reads of the order list an order gets before it is left as it is. */
 export const DETAIL_TRIES = 3
 
@@ -174,8 +176,17 @@ export function wanted(db: Database): string | null {
 export function detail(db: Database, opts: { since?: string; force?: boolean } = {}) {
   const since = opts.since ?? wanted(db)
   if (!since && !opts.force) return { skipped: "nothing-pending" }
-  // Count the try first: a read that fails still counts, so a broken session cannot call Uber on every sync.
-  db.query("update orders set detail_tries = detail_tries + 1 where kind = 'eats' and items is null").run()
-  const orders = fetchOrders(since ?? "2026-01-01").map(toOrder).filter((o): o is ApiOrder => o !== null)
-  return { fetched: orders.length, ...merge(db, orders) }
+  // A try counts only when Uber answered (or refused): a Mac that is asleep, busy or offline costs no try.
+  const count = () => db.query("update orders set detail_tries = detail_tries + 1 where kind = 'eats' and items is null").run()
+  let raw: unknown[]
+  try {
+    raw = fetchOrders(since ?? "2026-01-01")
+  } catch (e) {
+    if (!NOT_ASKED.has((e as Error).message)) count()
+    throw e
+  }
+  const orders = raw.map(toOrder).filter((o): o is ApiOrder => o !== null)
+  const merged = merge(db, orders)
+  count()
+  return { fetched: orders.length, ...merged }
 }
