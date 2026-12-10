@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/zyx1121/ubereats/compare/v2.0.0...v2.1.0) (2026-12-10)
+
+
+### Features
+
+* publish a local MCP server on npm that reads your own receipt mail ([#7](https://github.com/zyx1121/ubereats/issues/7)) ([02d5c8a](https://github.com/zyx1121/ubereats/commit/02d5c8ab5c4eb1a3f5d140dd1f9c7ccfb24faf10))
+
 ## [2.0.0](https://github.com/zyx1121/ubereats/compare/v0.1.0...v2.0.0) (2026-12-10)
 
 

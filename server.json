@@ -8,18 +8,27 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/zyx1121/ubereats",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@zyx1121/ubereats",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
-        { "name": "UBEREATS_MAIL", "description": "A folder of .eml files, an mbox file, or imaps://user@host/mailbox. Leave out after running init.", "isRequired": false },
-        { "name": "UBEREATS_IMAP_PASSWORD", "description": "The IMAP app password, for an imaps:// source.", "isRequired": false, "isSecret": true }
+        {
+          "name": "UBEREATS_MAIL",
+          "description": "A folder of .eml files, an mbox file, or imaps://user@host/mailbox. Leave out after running init.",
+          "isRequired": false
+        },
+        {
+          "name": "UBEREATS_IMAP_PASSWORD",
+          "description": "The IMAP app password, for an imaps:// source.",
+          "isRequired": false,
+          "isSecret": true
+        }
       ]
     }
   ]

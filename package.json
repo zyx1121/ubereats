@@ -1,6 +1,6 @@
 {
   "name": "@zyx1121/ubereats",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "MCP server for your own Uber and Uber Eats receipts: spend, usual stores and a split ledger, read from your mailbox on your machine.",
   "mcpName": "io.github.zyx1121/ubereats",
   "type": "module",
