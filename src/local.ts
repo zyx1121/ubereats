@@ -12,7 +12,7 @@ import { join } from "node:path"
 import { createInterface } from "node:readline"
 import type { Database } from "./db"
 import { localDebts, localMarkPaid, localOrders, localStatus, spend, split, usualStores } from "./ledger"
-import { read, sourceOf, type Source } from "./mailbox"
+import { fromUber, read, sourceKey, sourceOf, stamp, type Source } from "./mailbox"
 import { parse, readMail } from "./parse"
 import { month, obj, serve, type Server, type Tool } from "./rpc"
 import { save } from "./save"
@@ -43,17 +43,33 @@ function config(dir: string): Config {
 
 const UBER = /(^|\.)(uber\.com|uberegui\.com)$/i
 
-export type Synced = { read: number; orders: number; invoices: number; skipped: number; failed: number; known: number }
+export type Synced = { read: number; orders: number; invoices: number; skipped: number; failed: number; known: number; unchanged?: boolean }
+
+type LastSync = { at: string; source?: string; stamp?: string | null; since?: string | null }
 
 /** Read the mail source once: every Uber mail not read before becomes an order. Safe to repeat. */
 export async function sync(db: Database, source: Source, sinceText?: string): Promise<Synced> {
   const count: Synced = { read: 0, orders: 0, invoices: 0, skipped: 0, failed: 0, known: 0 }
+  const key = sourceKey(source)
+  const fileStamp = stamp(source)
+  // The last sync of this same source: another folder or mailbox read before says nothing about this one.
+  const last = db
+    .query<{ at: string; result: string }, []>("select at, result from runs where step = 'sync' order by at desc limit 50")
+    .all()
+    .map((r): LastSync => ({ at: r.at, ...JSON.parse(r.result) }))
+    .find((r) => r.source === key)
+  const record = (extra: object = {}) => logRun(db, "sync", { ...count, ...extra, source: key, stamp: fileStamp, since: sinceText ?? null })
+  if (last && fileStamp && last.stamp === fileStamp && (last.since ?? null) === (sinceText ?? null)) {
+    count.unchanged = true
+    record()
+    return count
+  }
   const seen = db.query<{ status: string }, [string]>("select status from mails where message_id = ?")
   const mark = db.query("insert or replace into mails (message_id, kind, status, reason, copies, tries, at) values (?, ?, ?, ?, ?, ?, ?)")
-  // IMAP asks only for mail since the last sync, less 2 days for late delivery.
-  const last = db.query<{ at: string }, []>("select at from runs where step = 'sync' order by at desc limit 1").get()
+  // IMAP asks only for mail since the last sync of this mailbox, less 2 days for late delivery.
   const since = sinceText ? new Date(sinceText) : last ? new Date(Date.parse(last.at) - 2 * 86400_000) : null
   for await (const m of read(source, since)) {
+    if (!fromUber(m.raw)) continue
     let mail
     try {
       mail = await readMail(m.raw)
@@ -82,7 +98,7 @@ export async function sync(db: Database, source: Source, sinceText?: string): Pr
       mark.run(id, "unknown", "failed", String((e as Error).message).slice(0, 200), null, 1, now())
     }
   }
-  logRun(db, "sync", count)
+  record()
   return count
 }
 
@@ -93,10 +109,17 @@ const INSTRUCTIONS = `Uber and Uber Eats receipts from the person's own mailbox,
 - The split ledger is what the person tells you: ubereats_split records who owes what for an order, ubereats_debts shows who still owes, ubereats_mark_paid settles a share. Ask the person before you split or mark paid.
 - Nothing here orders, pays, sends mail or contacts Uber.`
 
-export function tools(fresh: () => Promise<unknown>, doSync: () => Promise<unknown>): Tool[] {
+export type SyncState = { mail: string; error: string | null }
+
+const NO_MAIL = "No mailbox is set. Run `npx -y @zyx1121/ubereats init` in a terminal, or set UBEREATS_MAIL."
+
+export function tools(fresh: () => Promise<unknown>, doSync: () => Promise<unknown>, state: SyncState = { mail: "not set", error: null }): Tool[] {
+  // A read answers from the store, but says why the store may be stale or empty.
   const after = (fn: (db: Database, a: any) => unknown) => async (db: Database, a: any) => {
     await fresh()
-    return fn(db, a)
+    if (state.mail === "not set" && !db.query<{ n: number }, []>("select count(*) as n from orders").get()!.n) throw new Error(NO_MAIL)
+    const result = fn(db, a)
+    return state.error && result && typeof result === "object" && !Array.isArray(result) ? { ...result, sync_error: state.error } : result
   }
   return [
     {
@@ -165,7 +188,7 @@ export function tools(fresh: () => Promise<unknown>, doSync: () => Promise<unkno
       name: "ubereats_status",
       description: "Counts (orders, rides, open shares, mails read, unreadable mails) and the last sync.",
       inputSchema: obj({}),
-      run: localStatus,
+      run: (db: Database) => ({ mail: state.mail, sync_error: state.error, ...localStatus(db) }),
       readOnly: true,
     },
   ]
@@ -175,19 +198,31 @@ export function tools(fresh: () => Promise<unknown>, doSync: () => Promise<unkno
 export function server(db: Database, source: Source | null, since?: string): Server {
   let running: Promise<Synced> | null = null
   let lastAt = 0
+  const state: SyncState = { mail: source ? source.kind : "not set", error: null }
   const doSync = async () => {
-    if (!source) throw new Error("No mailbox is set. Run `npx -y @zyx1121/ubereats init` in a terminal, or set UBEREATS_MAIL.")
-    running ??= sync(db, source, since).finally(() => {
-      running = null
-      lastAt = Date.now()
-    })
+    if (!source) throw new Error(NO_MAIL)
+    running ??= sync(db, source, since)
+      .then(
+        (r) => {
+          state.error = null
+          return r
+        },
+        (e: Error) => {
+          state.error = e.message
+          throw e
+        }
+      )
+      .finally(() => {
+        running = null
+        lastAt = Date.now()
+      })
     return running
   }
   const fresh = async () => {
     if (source && Date.now() - lastAt > 15 * 60_000) await doSync().catch((e) => console.error(`ubereats sync: ${e.message}`))
   }
   if (source) void fresh()
-  return { name: "ubereats", version, instructions: INSTRUCTIONS, tools: tools(fresh, doSync) }
+  return { name: "ubereats", version, instructions: INSTRUCTIONS, tools: tools(fresh, doSync, state) }
 }
 
 function ask(q: string, hidden = false): Promise<string> {

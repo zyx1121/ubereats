@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { localDebts, localMarkPaid, localStatus, spend, split, usualStores } from "../src/ledger"
 import { dataDir, server, sync } from "../src/local"
-import { fromMbox, sourceOf } from "../src/mailbox"
+import { fromMbox, fromUber, sourceOf } from "../src/mailbox"
 import { handle } from "../src/rpc"
 import { open } from "../src/store"
 import { eatsHtml, invoiceHtml, rideHtml } from "./fixtures"
@@ -53,7 +53,11 @@ describe("mail sources", () => {
     const first = await sync(db, sourceOf(dir, undefined)!)
     expect(first).toMatchObject({ read: 4, orders: 4, failed: 0, known: 0 })
     const again = await sync(db, sourceOf(dir, undefined)!)
-    expect(again).toMatchObject({ read: 0, orders: 0, known: 4 })
+    expect(again).toMatchObject({ read: 0, orders: 0, unchanged: true })
+    // A new file changes the folder: the next sync reads it and knows the rest.
+    writeFileSync(join(dir, "new.eml"), order("f@mail.uber.com", "測試咖啡", "$60.00", "44444444-4444-4444-4444-444444444444"))
+    const more = await sync(db, sourceOf(dir, undefined)!)
+    expect(more).toMatchObject({ read: 1, orders: 1, known: 4 })
     rmSync(dir, { recursive: true })
   })
 
@@ -81,6 +85,27 @@ describe("mail sources", () => {
     expect(r.orders).toBe(1)
     expect(r.invoices + r.skipped).toBe(1)
     rmSync(dir, { recursive: true })
+  })
+
+  test("a sync of another source does not narrow this one's search, and records its source", async () => {
+    const empty = scratch()
+    const full = scratch()
+    MAILS.forEach((m, i) => writeFileSync(join(full, `${i}.eml`), m))
+    const db = open(":memory:")
+    expect((await sync(db, sourceOf(empty, undefined)!)).orders).toBe(0)
+    expect((await sync(db, sourceOf(full, undefined)!)).orders).toBe(4)
+    const runs = db.query<{ result: string }, []>("select result from runs where step = 'sync' order by rowid").all().map((r) => JSON.parse(r.result).source)
+    expect(runs).toEqual([`dir:${empty}`, `dir:${full}`])
+    rmSync(empty, { recursive: true })
+    rmSync(full, { recursive: true })
+  })
+
+  test("only mail whose From names Uber is parsed", () => {
+    const head = (from: string) => new TextEncoder().encode(`Subject: x\r\nFrom: ${from}\r\n\r\nFrom: noreply@uber.com in the body\r\n`)
+    expect(fromUber(head("Uber <noreply@uber.com>"))).toBe(true)
+    expect(fromUber(head("noreply@uberegui.com"))).toBe(true)
+    expect(fromUber(head("Friend <friend@example.com>"))).toBe(false)
+    expect(fromUber(head("fake <x@notuber.com.example>"))).toBe(false)
   })
 
   test("IMAP needs TLS, a user and a password; a missing path says what to give", () => {
@@ -166,6 +191,18 @@ describe("the MCP server", () => {
     const r = (await handle(db, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ubereats_sync", arguments: {} } }, s)) as any
     expect(r.result.isError).toBe(true)
     expect(r.result.content[0].text).toMatch(/init/)
+    const read = (await handle(db, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ubereats_spend", arguments: {} } }, s)) as any
+    expect(read.result.isError).toBe(true)
+    expect(read.result.content[0].text).toMatch(/init/)
+  })
+
+  test("a failed sync shows in status and in object results", async () => {
+    const db = open(":memory:")
+    const s = server(db, { kind: "dir", path: join(tmpdir(), "ubereats-test-gone", "mail") })
+    const call = async (name: string) => JSON.parse(((await handle(db, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }, s)) as any).result.content[0].text)
+    await new Promise((r) => setTimeout(r, 20))
+    expect((await call("ubereats_status")).sync_error).toMatch(/ENOENT|no such file/i)
+    expect((await call("ubereats_spend")).sync_error).toBeTruthy()
   })
 
   test("the data directory is fixed per person and UBEREATS_DATA moves it", () => {

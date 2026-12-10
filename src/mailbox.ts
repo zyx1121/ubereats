@@ -104,6 +104,42 @@ export async function* fromImap(s: Extract<Source, { kind: "imap" }>, since: Dat
   }
 }
 
+/** One name per source, so a sync narrows its search only when it reads the same place again. */
+export function sourceKey(s: Source): string {
+  return s.kind === "imap" ? `imap:${s.user}@${s.host}:${s.port}/${s.mailbox}` : `${s.kind}:${s.path}`
+}
+
+/** Size and modification time of a file source; a sync skips a source whose stamp has not changed. */
+export function stamp(s: Source): string | null {
+  if (s.kind === "mbox") {
+    const st = statSync(s.path)
+    return `${st.size}:${st.mtimeMs}`
+  }
+  if (s.kind === "dir") {
+    let n = 0
+    let size = 0
+    let latest = 0
+    for (const name of readdirSync(s.path, { recursive: true, encoding: "utf8" })) {
+      if (!name.toLowerCase().endsWith(".eml")) continue
+      const st = statSync(join(s.path, name))
+      n++
+      size += st.size
+      latest = Math.max(latest, st.mtimeMs)
+    }
+    return `${n}:${size}:${latest}`
+  }
+  return null
+}
+
+/** Whether the raw header's From names an Uber domain: a cheap check before the full MIME parse. */
+export function fromUber(raw: Uint8Array): boolean {
+  const head = Buffer.from(raw.subarray(0, 65536)).toString("latin1")
+  const end = head.search(/\r?\n\r?\n/)
+  const header = (end < 0 ? head : head.slice(0, end)).replace(/\r?\n[ \t]+/g, " ")
+  const from = /^from:(.*)$/im.exec(header)
+  return !!from && /[@.](uber\.com|uberegui\.com)\b/i.test(from[1])
+}
+
 export function read(s: Source, since: Date | null): AsyncGenerator<Raw> {
   if (s.kind === "dir") return fromDir(s.path)
   if (s.kind === "mbox") return fromMbox(s.path)
