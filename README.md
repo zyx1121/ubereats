@@ -169,8 +169,9 @@ Facts for coding agents and LLM tools. The rules for changing the code are in [A
 
 - **Summary**: local MCP server that reads Uber receipt mail from the user's own mailbox and answers spend, usual stores and a split ledger.
 - **Type**: npm package with a stdio MCP server (`@zyx1121/ubereats`), plus the owner's hosted Bun service
+- **Interfaces**: MCP tools `ubereats_*`, and CLI `ubereats init | sync | --version | --help`
 - **Install**: `npx -y @zyx1121/ubereats init`, then add `npx -y @zyx1121/ubereats` as a stdio server
-- **Interfaces**: MCP tools `ubereats_*`; CLI `ubereats init | sync | --version | --help`
+- **Run**: the MCP host starts `npx -y @zyx1121/ubereats`. Nothing to run by hand.
 - **Verify**: `npx -y @zyx1121/ubereats sync` prints the counts; `ubereats_status` gives the totals
 - **Config**: `UBEREATS_DATA`, `UBEREATS_MAIL`, `UBEREATS_IMAP_PASSWORD`, `UBEREATS_SINCE`
 - **Secrets**: an IMAP app password in `config.json` (mode 600), or none for a file source
