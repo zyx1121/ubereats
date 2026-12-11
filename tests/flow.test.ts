@@ -93,6 +93,39 @@ describe("store", () => {
     expect(rep.orders_without_charge).toEqual([])
   })
 
+  test("a notice with no merchant is paired but gets no note until a row names Uber", async () => {
+    const db = seeded()
+    const calls: [number, string][] = []
+    const setNote = async (id: number, note: string) => void calls.push([id, note])
+    const notice = row(1, { date: "2026-10-05", amount: -30000, description: "國泰刷卡 餐飲", provisional: true })
+    const r1 = await reconcile(db, { rows: [notice], setNote })
+    expect(r1.matched).toBe(1)
+    expect(calls).toEqual([])
+    const statement = row(2, { date: "2026-10-05", amount: -30000, description: "優步－測試小吃一號" })
+    const r2 = await reconcile(db, { rows: [statement], setNote })
+    expect(r2.notes).toBe(1)
+    expect(calls.map((c) => c[0])).toEqual([2])
+  })
+
+  test("a note we wrote is cleared when the order moves to another row, but not a changed one", async () => {
+    const db = seeded()
+    const calls: [number, string][] = []
+    const setNote = async (id: number, note: string) => void calls.push([id, note])
+    const a = row(1, { date: "2026-10-05", amount: -30000, description: "優步－測試小吃一號" })
+    await reconcile(db, { rows: [a], setNote })
+    const ours = calls[0][1]
+    calls.length = 0
+    // The pairing moves to row 3; row 1 still carries our exact note.
+    const b = row(3, { date: "2026-10-05", amount: -30000, description: "優步－測試小吃一號" })
+    await reconcile(db, { rows: [{ ...a, note: ours, amount: -1 }, b], setNote })
+    expect(calls).toEqual([[1, ""], [3, ours]])
+    // Now it moves again, but row 3 was edited by a person: leave it.
+    calls.length = 0
+    const c = row(4, { date: "2026-10-05", amount: -30000, description: "優步－測試小吃一號" })
+    await reconcile(db, { rows: [{ ...b, note: "mine", amount: -1 }, c], setNote })
+    expect(calls).toEqual([[4, ours]])
+  })
+
   test("a repayment that names a friend settles their oldest shares when the sum is exact", async () => {
     const db = seeded()
     db.query("update people set note = '尾碼4321' where uber_name = '朋友甲'").run()

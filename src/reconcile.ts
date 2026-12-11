@@ -7,15 +7,17 @@ import { assign, learnCards, noteFor, type Charge, type Order } from "./match"
 import { now } from "./store"
 
 /** Finance rows that may be an Uber charge: the merchant text says Uber, or a card notice names no merchant. */
-export const isUberCharge = (r: Row) =>
-  r.amount < 0 && (/優步|優食|uber/i.test(`${r.description} ${r.merchant ?? ""}`) || (Boolean(r.provisional) && /^國泰刷卡/.test(r.description)))
+export const namesUber = (r: Row) => /優步|優食|uber/i.test(`${r.description} ${r.merchant ?? ""}`)
+
+export const isUberCharge = (r: Row) => r.amount < 0 && (namesUber(r) || (Boolean(r.provisional) && /^國泰刷卡/.test(r.description)))
 
 const day = (iso: string | null) => (iso ?? "").slice(0, 10)
 
 export type Reconciled = { charges: number; matched: number; notes: number; repaid: number; cards: Record<string, string> }
 
-export async function reconcile(db: Database, opts: { write?: boolean; rows?: Row[] } = {}): Promise<Reconciled> {
+export async function reconcile(db: Database, opts: { write?: boolean; rows?: Row[]; setNote?: (id: number, note: string) => Promise<unknown> } = {}): Promise<Reconciled> {
   const write = opts.write ?? true
+  const put = opts.setNote ?? setNote
   const all = opts.rows ?? (await financeRows(START))
   const charges: Charge[] = all
     .filter(isUberCharge)
@@ -33,6 +35,11 @@ export async function reconcile(db: Database, opts: { write?: boolean; rows?: Ro
   const byCharge = new Map(pairs.map((p) => [p.charge, p.order]))
   const rowById = new Map(all.map((r) => [r.id, r]))
 
+  // Notes this tool wrote earlier, with the row each sits on, before the links are rebuilt.
+  const before = db
+    .query<{ id: string; finance_id: number; note: string }, []>("select id, finance_id, note from orders where finance_id is not null and note is not null and note != ''")
+    .all()
+
   db.transaction(() => {
     db.query("delete from charges").run()
     const put = db.query(
@@ -47,6 +54,17 @@ export async function reconcile(db: Database, opts: { write?: boolean; rows?: Ro
   // Notes: only on an empty note or on the one this tool wrote last.
   let notes = 0
   if (write) {
+    // An order that lost its row: clear our note there, but only while it is still exactly ours.
+    const now = new Map(pairs.map((p) => [p.order, p.charge]))
+    for (const o of before) {
+      if (now.get(o.id) === o.finance_id) continue
+      const old = rowById.get(o.finance_id)
+      if (old && (old.note ?? "") === o.note) {
+        await put(o.finance_id, "")
+        old.note = ""
+      }
+      db.query("update orders set note = null where id = ?").run(o.id)
+    }
     const matched = db
       .query<{ id: string; kind: string; store: string; items: string | null; group_order: number; finance_id: number; note: string | null }, []>(
         "select id, kind, store, items, group_order, finance_id, note from orders where finance_id is not null"
@@ -54,13 +72,16 @@ export async function reconcile(db: Database, opts: { write?: boolean; rows?: Ro
       .all()
     for (const o of matched) {
       const want = noteFor(o)
-      const current = rowById.get(o.finance_id)?.note ?? ""
+      const row = rowById.get(o.finance_id)
+      // A notice with no merchant is paired but not written on: wait until the row names Uber.
+      if (!row || !namesUber(row)) continue
+      const current = row.note ?? ""
       if (current === want) {
         if (o.note !== want) db.query("update orders set note = ? where id = ?").run(want, o.id)
         continue
       }
       if (current !== "" && current !== o.note) continue
-      await setNote(o.finance_id, want)
+      await put(o.finance_id, want)
       db.query("update orders set note = ? where id = ?").run(want, o.id)
       notes++
     }
