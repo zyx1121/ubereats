@@ -47,15 +47,36 @@ export function split(db: Database, a: { order_id: string; shares?: { name: stri
   if (shares.some((s) => !s.name || !(s.amount > 0))) throw new Error("every share needs a name and an amount over 0")
   if (new Set(shares.map((s) => s.name)).size !== shares.length) throw new Error("a name appears twice")
   const owed = shares.reduce((s, x) => s + x.amount, 0)
-  if (owed > order.total) throw new Error(`the shares (${twd(owed)}) are more than the order total (${twd(order.total)})`)
+  // Paid shares stay as they are: a name that already paid keeps its share, and what it paid counts against the total.
+  let paid: { uber_name: string; amount: number }[] = []
   db.transaction(() => {
+    const kept = db
+      .query<{ uber_name: string; amount: number }, [string]>("select uber_name, amount from shares where order_id = ? and paid_at is not null")
+      .all(order.id)
+    const settled = shares.filter((s) => kept.some((k) => k.uber_name === s.name)).map((s) => s.name)
+    if (settled.length) throw new Error(`already paid on this order: ${settled.join(", ")}. Mark the share unpaid first, or leave the name out`)
+    const keptTotal = kept.reduce((s, k) => s + k.amount, 0)
+    if (keptTotal + owed > order.total)
+      throw new Error(`the shares (${twd(owed)}) and the paid shares (${twd(keptTotal)}) are more than the order total (${twd(order.total)})`)
     db.query("delete from shares where order_id = ? and paid_at is null").run(order.id)
     for (const s of shares) {
       db.query("insert into people (uber_name) values (?) on conflict do nothing").run(s.name)
-      db.query("insert into shares (order_id, uber_name, items, amount, note) values (?, ?, '', ?, ?) on conflict do nothing").run(order.id, s.name, s.amount, a.note ?? null)
+      db.query("insert into shares (order_id, uber_name, items, amount, note) values (?, ?, '', ?, ?)").run(order.id, s.name, s.amount, a.note ?? null)
     }
+    paid = kept
   })()
-  return { order_id: order.id, store: order.store, total: twd(order.total), shares: shares.map((s) => ({ name: s.name, amount: twd(s.amount) })), yours: twd(order.total - owed) }
+  const saved = db
+    .query<{ uber_name: string; amount: number; paid_at: string | null }, [string]>("select uber_name, amount, paid_at from shares where order_id = ? order by rowid")
+    .all(order.id)
+  const all = saved.reduce((s, x) => s + x.amount, 0)
+  return {
+    order_id: order.id,
+    store: order.store,
+    total: twd(order.total),
+    shares: saved.map((s) => ({ name: s.uber_name, amount: twd(s.amount), paid: s.paid_at !== null })),
+    kept_paid: paid.length,
+    yours: twd(order.total - all),
+  }
 }
 
 /** Who still owes you, per person and per share. */

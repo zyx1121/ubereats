@@ -153,7 +153,14 @@ describe("the ledger", () => {
     expect(s.friends_share).toBe(200)
     expect(s.own_share).toBe(s.total - 200)
     // Splitting again replaces the unpaid share and keeps the paid one.
-    split(db, { order_id: big, shares: [{ name: "小華", amount: 120 }] })
+    expect(split(db, { order_id: big, shares: [{ name: "小華", amount: 120 }] })).toMatchObject({
+      yours: 80,
+      kept_paid: 1,
+      shares: [{ name: "小明", amount: 100, paid: true }, { name: "小華", amount: 120, paid: false }],
+    })
+    // A paid name cannot be split again, and the paid shares count against the total; neither changes the store.
+    expect(() => split(db, { order_id: big, shares: [{ name: "小明", amount: 50 }] })).toThrow(/already paid on this order: 小明/)
+    expect(() => split(db, { order_id: big, shares: [{ name: "小華", amount: 250 }] })).toThrow(/paid shares \(100\)/)
     const shares = localDebts(db, { include_paid: true }).shares.map((x) => [x.name, x.amount, Boolean(x.paid_at)])
     expect(shares).toContainEqual(["小明", 100, true])
     expect(shares).toContainEqual(["小華", 120, false])
