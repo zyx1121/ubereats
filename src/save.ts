@@ -26,13 +26,25 @@ export function save(db: Database, p: Parsed, messageId: string, verified: boole
   }
   if (p.kind === "eats") {
     // An order the Uber order list already named keeps its uuid; the mail only adds what it knows.
-    const known = db.query<{ id: string }, [string]>("select id from orders where xid = ?").get(p.key)
+    // The list may have named it before this mail came: then the row has no xid yet, and the
+    // mail joins it by store, amount and time, as merge() joins a mail order to the list.
+    const at = p.chargedAt ?? p.placedAt
+    const known =
+      db.query<{ id: string }, [string]>("select id from orders where xid = ?").get(p.key) ??
+      (at
+        ? db
+            .query<{ id: string; store: string; charged_at: string | null }, [number]>(
+              "select id, store, charged_at from orders where kind = 'eats' and xid is null and id not like 'mail:%' and total = ? order by charged_at"
+            )
+            .all(p.total)
+            .find((r) => sameStore(r.store, p.store) && r.charged_at !== null && minutesApart(r.charged_at, at) < JOIN_MINUTES)
+        : null)
     db.query(
       `insert into orders (id, kind, store, placed_at, charged_at, total, savings, card, method, xid, message_id, verified, updated_at)
        values ($id, $kind, $store, $placed_at, $charged_at, $total, $savings, $card, $method, $xid, $message_id, $verified, $at)
        on conflict(id) do update set store = excluded.store, placed_at = excluded.placed_at, charged_at = excluded.charged_at,
          total = excluded.total, savings = excluded.savings, card = excluded.card, method = excluded.method,
-         message_id = excluded.message_id, verified = max(orders.verified, excluded.verified), updated_at = excluded.updated_at`
+         xid = excluded.xid, message_id = excluded.message_id, verified = max(orders.verified, excluded.verified), updated_at = excluded.updated_at`
     ).run(withDollar({ ...row, id: known?.id ?? `mail:${p.key}`, xid: p.key, at: now() }))
     return "eats"
   }
@@ -62,6 +74,16 @@ function attachInvoice(db: Database, inv: Extract<Parsed, { kind: "invoice" }>) 
     order.id
   )
 }
+
+/** The same store: one name starts with the other once spaces go ("測試早餐" and "測試早餐 (一號店)"). */
+export const sameStore = (a: string, b: string) => {
+  const x = a.normalize("NFKC").replace(/\s+/g, "")
+  const y = b.normalize("NFKC").replace(/\s+/g, "")
+  return x.length >= 2 && y.length >= 2 && (x.startsWith(y) || y.startsWith(x))
+}
+export const minutesApart = (a: string, b: string) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 60_000
+/** How far apart a receipt's time and the order list's completion time may be for one order. */
+export const JOIN_MINUTES = 180
 
 const withDollar = (o: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(o).map(([k, v]) => [`$${k}`, v ?? null])) as Record<string, string | number | null>

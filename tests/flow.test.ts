@@ -71,6 +71,20 @@ describe("store", () => {
     expect(debts(db, {}).people.map((p) => p.uber_name)).toEqual(["朋友甲"])
   })
 
+  test("a receipt that comes after Uber's list named the order joins that order, not a second one", () => {
+    const db = open(":memory:")
+    merge(db, [toOrder(apiOrder({ uuid, store: "測試小吃 一號店", completedAt: "2026-10-04T05:19:00Z", total: 30000, people: [{ name: "我 (您本人)", items: [{ title: "紅茶", price: 5000 }] }] }))!])
+    save(db, parse(mail("noreply@uber.com", "您星期三下午透過 Uber Eats 系統送出的訂單", eatsHtml({ store: "測試小吃 一號店", total: "$300.00", card: "1234", charged: "2026/10/4 下午 1:20", xid }))), "m1@test", true)
+    const rows = db.query<{ id: string; xid: string; message_id: string }, []>("select id, xid, message_id from orders where kind = 'eats'").all()
+    expect(rows).toEqual([{ id: uuid, xid, message_id: "m1@test" }])
+    // The same receipt again changes nothing.
+    save(db, parse(mail("noreply@uber.com", "您星期三下午透過 Uber Eats 系統送出的訂單", eatsHtml({ store: "測試小吃 一號店", total: "$300.00", card: "1234", charged: "2026/10/4 下午 1:20", xid }))), "m1@test", true)
+    expect(db.query<{ n: number }, []>("select count(*) as n from orders").get()!.n).toBe(1)
+    // A receipt of another amount, or hours later, stays its own order.
+    save(db, parse(mail("noreply@uber.com", "您星期三下午透過 Uber Eats 系統送出的訂單", eatsHtml({ store: "測試小吃 一號店", total: "$310.00", card: "1234", charged: "2026/10/4 下午 1:25", xid: "aaaaaaaa-2222-3333-4444-555555555555" }))), "m3@test", true)
+    expect(db.query<{ n: number }, []>("select count(*) as n from orders").get()!.n).toBe(2)
+  })
+
   test("spend leaves out what friends owe; usual counts only Loki's own items", () => {
     const db = seeded()
     const s = spend(db, { month: "2026-10" })

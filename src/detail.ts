@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { isSelf } from "./names"
+import { JOIN_MINUTES, minutesApart, sameStore } from "./save"
 import { now } from "./store"
 
 export { bareName, isSelf } from "./names"
@@ -92,14 +93,6 @@ export function toOrder(entry: any): ApiOrder | null {
   }
 }
 
-/** The same store: one name starts with the other once spaces go ("測試早餐" and "測試早餐 (一號店)"). */
-const same = (a: string, b: string) => {
-  const x = a.normalize("NFKC").replace(/\s+/g, "")
-  const y = b.normalize("NFKC").replace(/\s+/g, "")
-  return x.length >= 2 && y.length >= 2 && (x.startsWith(y) || y.startsWith(x))
-}
-const minutes = (a: string, b: string) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 60_000
-
 /** Folds Uber's order list into the store: joins mail orders by store, amount and time, adds orders no mail announced, and writes shares. */
 export function merge(db: Database, orders: ApiOrder[]) {
   const counts = { joined: 0, added: 0, shares: 0 }
@@ -112,7 +105,7 @@ export function merge(db: Database, orders: ApiOrder[]) {
     let id = o.uuid
     const exists = db.query("select 1 from orders where id = ?").get(id)
     if (!exists && o.completedAt) {
-      const match = mailOnly.find((m) => same(m.store, o.store) && m.total === o.total && minutes(m.charged_at ?? m.placed_at ?? "", o.completedAt!) < 180)
+      const match = mailOnly.find((m) => sameStore(m.store, o.store) && m.total === o.total && minutesApart(m.charged_at ?? m.placed_at ?? "", o.completedAt!) < JOIN_MINUTES)
       if (match) {
         db.transaction(() => {
           db.query("update shares set order_id = ? where order_id = ?").run(id, match.id)
