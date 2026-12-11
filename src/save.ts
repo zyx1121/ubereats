@@ -34,10 +34,13 @@ export function save(db: Database, p: Parsed, messageId: string, verified: boole
       (at
         ? db
             .query<{ id: string; store: string; charged_at: string | null }, [number]>(
-              "select id, store, charged_at from orders where kind = 'eats' and xid is null and id not like 'mail:%' and total = ? order by charged_at"
+              "select id, store, charged_at from orders where kind = 'eats' and xid is null and id not like 'mail:%' and cancelled = 0 and total = ? order by charged_at"
             )
             .all(p.total)
-            .find((r) => sameStore(r.store, p.store) && r.charged_at !== null && minutesApart(r.charged_at, at) < JOIN_MINUTES)
+            .filter((r) => sameStore(r.store, p.store) && r.charged_at !== null && minutesApart(r.charged_at, at) < JOIN_MINUTES)
+            .sort((x, y) => minutesApart(x.charged_at!, at) - minutesApart(y.charged_at!, at))
+            // Two rows equally close: the mail cannot tell which order it is, so it stays a row of its own.
+            .find((r, i, all) => i === 0 && (all.length === 1 || minutesApart(all[1].charged_at!, at) !== minutesApart(r.charged_at!, at)))
         : null)
     db.query(
       `insert into orders (id, kind, store, placed_at, charged_at, total, savings, card, method, xid, message_id, verified, updated_at)

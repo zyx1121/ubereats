@@ -35,24 +35,26 @@ export { spend }
 export function split(db: Database, a: { order_id: string; shares?: { name: string; amount: number }[]; names?: string[]; include_me?: boolean; note?: string }) {
   const order = db.query<{ id: string; total: number; store: string }, [string]>("select id, total, store from orders where id = ? and cancelled = 0").get(a.order_id)
   if (!order) throw new Error("no such order: take order_id from ubereats_orders")
-  let shares: { name: string; amount: number }[]
-  if (a.shares?.length) {
-    shares = a.shares.map((s) => ({ name: s.name.trim(), amount: cents(s.amount) }))
-  } else if (a.names?.length) {
-    const people = a.names.map((n) => n.trim()).filter(Boolean)
-    const parts = people.length + (a.include_me === false ? 0 : 1)
-    const each = Math.floor(order.total / parts)
-    shares = people.map((name) => ({ name, amount: each }))
-  } else throw new Error("give shares [{name, amount}] or names")
-  if (shares.some((s) => !s.name || !(s.amount > 0))) throw new Error("every share needs a name and an amount over 0")
-  if (new Set(shares.map((s) => s.name)).size !== shares.length) throw new Error("a name appears twice")
-  const owed = shares.reduce((s, x) => s + x.amount, 0)
+  if (!a.shares?.length && !a.names?.length) throw new Error("give shares [{name, amount}] or names")
   // Paid shares stay as they are: a name that already paid keeps its share, and what it paid counts against the total.
   let paid: { uber_name: string; amount: number }[] = []
   db.transaction(() => {
     const kept = db
       .query<{ uber_name: string; amount: number }, [string]>("select uber_name, amount from shares where order_id = ? and paid_at is not null")
       .all(order.id)
+    let shares: { name: string; amount: number }[]
+    if (a.shares?.length) {
+      shares = a.shares.map((s) => ({ name: s.name.trim(), amount: cents(s.amount) }))
+    } else {
+      // An even split divides what is still unpaid, not the whole total.
+      const people = a.names!.map((n) => n.trim()).filter(Boolean)
+      const parts = people.length + (a.include_me === false ? 0 : 1)
+      const each = Math.floor((order.total - kept.reduce((s, k) => s + k.amount, 0)) / parts)
+      shares = people.map((name) => ({ name, amount: each }))
+    }
+    if (shares.some((s) => !s.name || !(s.amount > 0))) throw new Error("every share needs a name and an amount over 0")
+    if (new Set(shares.map((s) => s.name)).size !== shares.length) throw new Error("a name appears twice")
+    const owed = shares.reduce((s, x) => s + x.amount, 0)
     const settled = shares.filter((s) => kept.some((k) => k.uber_name === s.name)).map((s) => s.name)
     if (settled.length) throw new Error(`already paid on this order: ${settled.join(", ")}. Mark the share unpaid first, or leave the name out`)
     const keptTotal = kept.reduce((s, k) => s + k.amount, 0)
