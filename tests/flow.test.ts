@@ -152,6 +152,24 @@ describe("store", () => {
     expect(calls).toEqual([[4, ours]])
   })
 
+  test("a note is cleared from its row even when a run without --write or a failed clear moved the link first", async () => {
+    const db = seeded()
+    const calls: [number, string][] = []
+    const setNote = async (id: number, note: string) => void calls.push([id, note])
+    const a = row(1, { date: "2026-10-05", amount: -30000, description: "優步－測試小吃一號" })
+    const b = row(3, { date: "2026-10-05", amount: -30000, description: "優步－測試小吃一號" })
+    await reconcile(db, { rows: [a], setNote })
+    const ours = calls[0][1]
+    // A run that writes nothing moves the link to row 3.
+    await reconcile(db, { write: false, rows: [{ ...a, note: ours, amount: -1 }, b], setNote })
+    // A run whose clear fails keeps the row to clear for the next run.
+    const failing = async () => { throw new Error("finance down") }
+    await expect(reconcile(db, { rows: [{ ...a, note: ours, amount: -1 }, b], setNote: failing })).rejects.toThrow(/finance down/)
+    calls.length = 0
+    await reconcile(db, { rows: [{ ...a, note: ours, amount: -1 }, b], setNote })
+    expect(calls).toEqual([[1, ""], [3, ours]])
+  })
+
   test("a repayment that names a friend settles their oldest shares when the sum is exact", async () => {
     const db = seeded()
     db.query("update people set note = '尾碼4321' where uber_name = '朋友甲'").run()

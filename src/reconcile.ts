@@ -35,9 +35,12 @@ export async function reconcile(db: Database, opts: { write?: boolean; rows?: Ro
   const byCharge = new Map(pairs.map((p) => [p.charge, p.order]))
   const rowById = new Map(all.map((r) => [r.id, r]))
 
-  // Notes this tool wrote earlier, with the row each sits on, before the links are rebuilt.
+  // Notes this tool wrote earlier, with the row each sits on. The row is stored apart from the
+  // link, which is rebuilt on every run, even one that writes nothing.
   const before = db
-    .query<{ id: string; finance_id: number; note: string }, []>("select id, finance_id, note from orders where finance_id is not null and note is not null and note != ''")
+    .query<{ id: string; finance_id: number; note: string }, []>(
+      "select id, note_finance_id as finance_id, note from orders where note_finance_id is not null and note is not null and note != ''"
+    )
     .all()
 
   db.transaction(() => {
@@ -63,7 +66,7 @@ export async function reconcile(db: Database, opts: { write?: boolean; rows?: Ro
         await put(o.finance_id, "")
         old.note = ""
       }
-      db.query("update orders set note = null where id = ?").run(o.id)
+      db.query("update orders set note = null, note_finance_id = null where id = ?").run(o.id)
     }
     const matched = db
       .query<{ id: string; kind: string; store: string; items: string | null; group_order: number; finance_id: number; note: string | null }, []>(
@@ -77,12 +80,12 @@ export async function reconcile(db: Database, opts: { write?: boolean; rows?: Ro
       if (!row || !namesUber(row)) continue
       const current = row.note ?? ""
       if (current === want) {
-        if (o.note !== want) db.query("update orders set note = ? where id = ?").run(want, o.id)
+        db.query("update orders set note = ?, note_finance_id = ? where id = ?").run(want, o.finance_id, o.id)
         continue
       }
       if (current !== "" && current !== o.note) continue
       await put(o.finance_id, want)
-      db.query("update orders set note = ? where id = ?").run(want, o.id)
+      db.query("update orders set note = ?, note_finance_id = ? where id = ?").run(want, o.finance_id, o.id)
       notes++
     }
   }
