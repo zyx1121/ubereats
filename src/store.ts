@@ -29,6 +29,7 @@ create table if not exists orders (
   finance_id integer,
   finance_account text,
   note text,                      -- the note this tool last wrote on the finance row
+  note_finance_id integer,        -- the finance row that note sits on
   detail_tries integer not null default 0,  -- reads of Uber's order list that did not fill this order
   updated_at text not null
 );
@@ -83,6 +84,10 @@ export function open(path = DB_PATH): Database {
   const db = new Database(path)
   db.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;")
   db.exec(SCHEMA)
+  // Stores made before note_finance_id: the note sits on the row the order is linked to.
+  if (!db.query<{ name: string }, []>("select name from pragma_table_info('orders')").all().some((c) => c.name === "note_finance_id")) {
+    db.exec("alter table orders add column note_finance_id integer; update orders set note_finance_id = finance_id where note is not null and note != ''")
+  }
   if (path !== ":memory:") chmodSync(path, 0o600)
   return db
 }
