@@ -85,6 +85,18 @@ describe("store", () => {
     expect(db.query<{ n: number }, []>("select count(*) as n from orders").get()!.n).toBe(2)
   })
 
+  test("a receipt joins the closest order that was not cancelled", () => {
+    const db = open(":memory:")
+    const listed = (id: string, at: string) =>
+      merge(db, [toOrder(apiOrder({ uuid: id, store: "測試小吃 一號店", completedAt: at, total: 30000, people: [{ name: "我 (您本人)", items: [{ title: "紅茶", price: 5000 }] }] }))!])
+    listed("aaaaaaaa-0000-0000-0000-000000000001", "2026-10-04T03:00:00Z")
+    listed("aaaaaaaa-0000-0000-0000-000000000002", "2026-10-04T05:00:00Z")
+    listed("aaaaaaaa-0000-0000-0000-000000000003", "2026-10-04T05:18:00Z")
+    db.query("update orders set cancelled = 1 where id = 'aaaaaaaa-0000-0000-0000-000000000003'").run()
+    save(db, parse(mail("noreply@uber.com", "您星期三下午透過 Uber Eats 系統送出的訂單", eatsHtml({ store: "測試小吃 一號店", total: "$300.00", card: "1234", charged: "2026/10/4 下午 1:20", xid }))), "m1@test", true)
+    expect(db.query<{ id: string }, [string]>("select id from orders where xid = ?").get(xid)?.id).toBe("aaaaaaaa-0000-0000-0000-000000000002")
+  })
+
   test("spend leaves out what friends owe; usual counts only Loki's own items", () => {
     const db = seeded()
     const s = spend(db, { month: "2026-10" })

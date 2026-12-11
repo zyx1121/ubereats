@@ -167,6 +167,14 @@ describe("the ledger", () => {
     expect(localStatus(db).open_shares).toBe(1)
   })
 
+  test("an even split after a paid share divides only what is unpaid", async () => {
+    const { db, big } = await loaded()
+    split(db, { order_id: big, shares: [{ name: "小明", amount: 100 }] })
+    localMarkPaid(db, { order_id: big, name: "小明", paid: true, date: "2026-10-05" })
+    expect(split(db, { order_id: big, names: ["小華"] })).toMatchObject({ yours: 100, shares: [{ name: "小明", amount: 100 }, { name: "小華", amount: 100 }] })
+    expect(split(db, { order_id: big, names: ["小華"], include_me: false })).toMatchObject({ yours: 0, shares: [{ name: "小明", amount: 100 }, { name: "小華", amount: 200 }] })
+  })
+
   test("a split is checked", async () => {
     const { db, big } = await loaded()
     expect(() => split(db, { order_id: "nope", names: ["a"] })).toThrow(/no such order/)
