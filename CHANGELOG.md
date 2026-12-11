@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.2.0](https://github.com/zyx1121/ubereats/compare/v2.1.0...v2.2.0) (2026-12-11)
+
+
+### Features
+
+* ubereats_ride_estimate for live ride fares now and at reserve times ([#15](https://github.com/zyx1121/ubereats/issues/15)) ([421d638](https://github.com/zyx1121/ubereats/commit/421d63827a2aa6163aabec564962d278c73574f0))
+
+
+### Bug fixes
+
+* join a receipt to the closest live order, and split only what is unpaid ([#17](https://github.com/zyx1121/ubereats/issues/17)) ([13570ac](https://github.com/zyx1121/ubereats/commit/13570ac276afbc537c7b447ffd458220d368bcbd))
+* join late receipts to listed orders and count paid shares in a split ([#16](https://github.com/zyx1121/ubereats/issues/16)) ([e993ef3](https://github.com/zyx1121/ubereats/commit/e993ef3bd73c6e383072bc28443dddddb6e2c396)), closes [#9](https://github.com/zyx1121/ubereats/issues/9) [#10](https://github.com/zyx1121/ubereats/issues/10)
+* note only rows that name Uber and clear our note when a pairing moves ([#13](https://github.com/zyx1121/ubereats/issues/13)) ([b0d6a8d](https://github.com/zyx1121/ubereats/commit/b0d6a8d9aee36266828f71bdfeeb7041c55c5e63))
+* **reconcile:** clear a note from the row it was written on ([#18](https://github.com/zyx1121/ubereats/issues/18)) ([b37d6b9](https://github.com/zyx1121/ubereats/commit/b37d6b9d8640f14a9ccdf6dcaa66481b09b6bdce))
+
 ## [2.1.0](https://github.com/zyx1121/ubereats/compare/v2.0.0...v2.1.0) (2026-12-10)
 
 

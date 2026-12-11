@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/zyx1121/ubereats",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@zyx1121/ubereats",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "transport": {
         "type": "stdio"
       },
