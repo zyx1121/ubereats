@@ -100,7 +100,7 @@
 
 ## 自架
 
-這個 repo 也跑擁有者自己的 hosted 版本：從信件封存收收據、透過 Mac 上已登入的瀏覽器補品項，並對上 [finance](https://github.com/zyx-tw/finance) 的刷卡紀錄。它只為一個人的機器而做，不在 npm 套件裡。設定見 [`deploy/kilo/`](deploy/kilo) 與 [AGENTS.md](AGENTS.md)。
+這個 repo 也跑擁有者自己的 hosted 版本：從信件封存收收據、透過 Mac 上已登入的瀏覽器補品項，並對上 [finance](https://github.com/zyx-tw/finance) 的刷卡紀錄。它的 MCP server 另有 `ubereats_ride_estimate`：用同一個登入狀態查即時叫車價錢，包括現在與 Uber Reserve 預約時間。它只為一個人的機器而做，不在 npm 套件裡。設定見 [`deploy/kilo/`](deploy/kilo) 與 [AGENTS.md](AGENTS.md)。
 
 ## License
 

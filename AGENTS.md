@@ -15,16 +15,17 @@ Two products from one source. Read [README.md](README.md) first.
 - `src/local.ts`, `src/ledger.ts` and `src/bin.ts`: the npm package's sync, tools and command.
 - `src/db.ts`: `node:sqlite` with the small API both products use. `src/rpc.ts`: JSON-RPC over stdio for a list of tools.
 - `src/detail.ts` and `scripts/fetch.py`: Uber's order list, read on the Mac over ssh.
+- `src/ride.ts` and `scripts/ride.py`: ride fares (hosted tool `ubereats_ride_estimate`), read on the Mac over ssh in headless Chrome.
 - `src/match.ts`: orders to charges. Pure. `src/reconcile.ts` runs it against finance and settles repayments.
 - `src/query.ts` and `src/mcp.ts`: the hosted MCP tools. `src/cli.ts`: the hosted entry point.
 - `deploy/kilo/`: the unit, the satchel triggers and the install script.
 
 ## Rules
 
-- No code orders food, touches a cart or pays. Uber is read only. No code sends mail.
+- No code orders food, requests or reserves a ride, touches a cart or pays. Uber is read only. No code sends mail.
 - The npm package never imports `collect.ts`, `detail.ts`, `reconcile.ts`, `mcp.ts` or `cli.ts`, and its bundle names no owner, host or service of the owner (the test in `tests/local.test.ts` and the `grep` in CI check it).
 - The npm package opens IMAP read only and never prints, logs or returns the password.
-- Never handle the Uber password. The session cookie stays on the Mac: `fetch.py` reads it into memory and never prints it.
+- Never handle the Uber password. The session cookie stays on the Mac: `fetch.py` and `ride.py` read it into memory and never print or write it.
 - The Mac is the owner's machine. Read Uber only when there is mail news or a person asks. Never on a timer, never more than one batch at a time, and not when its load is 20 or more. Never walk its home directory or iCloud.
 - Write to finance only through its API, only a transaction's `note`, and only over an empty note or the note this tool wrote last.
 - Friends' names and shares stay in the store on kilo and in finance. Logs and home messages carry counts only.
