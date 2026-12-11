@@ -161,7 +161,7 @@ Each sync reads mail from Uber's receipt senders, parses Eats receipts, rides, U
 
 ## Self-hosting
 
-The repository also runs the owner's hosted version: a Bun service that collects receipts from a mail archive, fills in items from Uber's order list through a signed-in browser on the owner's Mac, and matches each order to its card charge in [finance](https://github.com/zyx-tw/finance). It is built for one person's machines and is not part of the npm package. The setup is in [`deploy/kilo/`](deploy/kilo) and [AGENTS.md](AGENTS.md).
+The repository also runs the owner's hosted version: a Bun service that collects receipts from a mail archive, fills in items from Uber's order list through a signed-in browser on the owner's Mac, and matches each order to its card charge in [finance](https://github.com/zyx-tw/finance). Its MCP server also has `ubereats_ride_estimate`: live ride fares, now and at Uber Reserve pickup times, read through the same signed-in session. It is built for one person's machines and is not part of the npm package. The setup is in [`deploy/kilo/`](deploy/kilo) and [AGENTS.md](AGENTS.md).
 
 ## For AI agents
 

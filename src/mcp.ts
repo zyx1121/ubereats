@@ -1,5 +1,7 @@
 // The MCP server: JSON-RPC over stdio, newline-delimited. It reads the store; the only
-// writes are to the debt ledger (paid state, real names). It never calls Uber.
+// writes are to the debt ledger (paid state, real names). Only ubereats_ride_estimate calls
+// Uber, read only, on the Mac when a person asks.
+import { rideEstimate } from "./ride"
 import { debts, markPaid, orders, report, setPerson, spend, status, usual } from "./query"
 import type { Database } from "./db"
 import { handle as rpcHandle, month, obj, serve as rpcServe, type Server, type Tool } from "./rpc"
@@ -65,6 +67,21 @@ export const TOOLS: Tool[] = [
     readOnly: true,
   },
   {
+    name: "ubereats_ride_estimate",
+    description:
+      "Uber ride fares for a trip, read live from Uber with Loki's Safari session on his Mac: every ride type now (fare, pickup wait, minutes to drop-off) and at each reserve pickup time (Uber Reserve fare; Uber gives no trip time there). Read only: never requests or reserves a ride. Takes about 30 seconds. Errors: busy (the Mac is loaded or another read runs), signed-out (Loki must sign in at m.uber.com in Safari), challenge (Uber's bot check).",
+    inputSchema: obj(
+      {
+        from: obj({ lat: { type: "number" }, lng: { type: "number" } }, ["lat", "lng"]),
+        to: obj({ lat: { type: "number" }, lng: { type: "number" } }, ["lat", "lng"]),
+        pickup_times: { type: "array", maxItems: 6, items: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$" }, description: "Reserve pickup times, YYYY-MM-DDTHH:MM in Taipei time" },
+      },
+      ["from", "to"]
+    ),
+    run: (_db, a) => rideEstimate(a),
+    readOnly: true,
+  },
+  {
     name: "ubereats_status",
     description: "Counts (orders, orders without items, unverified mail, open shares) and the last runs of the collector.",
     inputSchema: obj({}),
@@ -76,7 +93,7 @@ export const TOOLS: Tool[] = [
 const HOSTED: Server = {
   name: "ubereats",
   version: "2.0.0",
-  instructions: "Loki's Uber orders, collected from receipt mail on kilo and cross-checked with finance.zyx.tw. Amounts are NT dollars. Read only, except the debt ledger.",
+  instructions: "Loki's Uber orders, collected from receipt mail on kilo and cross-checked with finance.zyx.tw, and live ride fares (ubereats_ride_estimate). Amounts are NT dollars. Read only, except the debt ledger.",
   tools: TOOLS,
 }
 
