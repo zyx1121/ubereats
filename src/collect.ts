@@ -10,7 +10,9 @@ import { now, START } from "./store"
 export { save, START }
 
 const SATCHEL = process.env.SATCHEL_BIN ?? "satchel"
-const satchel = (...argv: string[]) => execFileSync(SATCHEL, argv, { maxBuffer: 256 * 1024 * 1024 })
+// SATCHEL_PEEK: reading receipts here must not mark them read in the person's mailboxes.
+const satchel = (...argv: string[]) =>
+  execFileSync(SATCHEL, argv, { maxBuffer: 256 * 1024 * 1024, env: { ...process.env, SATCHEL_PEEK: "1" } })
 
 type Found = { id: string; date: string; from_addr: string; subject: string }
 type Copy = { account: string; sha: string; gone_at: string | null }
