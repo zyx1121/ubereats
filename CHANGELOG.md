@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/zyx1121/ubereats/compare/v2.2.0...v2.2.1) (2026-12-14)
+
+
+### Bug fixes
+
+* **collect:** read receipts with SATCHEL_PEEK so they stay unread ([#20](https://github.com/zyx1121/ubereats/issues/20)) ([a6fa386](https://github.com/zyx1121/ubereats/commit/a6fa386539e09e3286a7478a6d1d5be4c29d23a1))
+
 ## [2.2.0](https://github.com/zyx1121/ubereats/compare/v2.1.0...v2.2.0) (2026-12-11)
 
 
